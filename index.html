@@ -247,6 +247,55 @@ function draw(){
   }
   ctx.restore(); ctx.globalAlpha=1;
 
+  /* 時刻の目盛り: 今日の各時刻に影の先端が来る位置と、その軌跡 */
+  (function(){
+    var nowMs=S.fakeNow!==null?S.fakeNow:Date.now();
+    var d0=new Date(nowMs); d0.setHours(0,0,0,0);
+    var base=d0.getTime(), m=18;
+    function tipAt(ms){
+      var v=sunPos(ms).v, sn=dot(v,sc.Z);
+      if(Math.abs(sn)<0.05) return null;
+      var kk=Lpx/Math.abs(sn);
+      var x=cx-dot(v,sc.X)*kk, y=cy+dot(v,sc.Y)*kk;
+      if(x<m||x>W-m||y<m||y>H-m) return null;
+      return {x:x,y:y,real:sn>0&&v[2]>0};
+    }
+    var lineCol=dayT>0.5?[60,70,90]:[160,180,220];
+    /* 軌跡（10分刻み、画面外や表裏の切り替わりで線を切る） */
+    ctx.save(); ctx.lineWidth=1.5; ctx.lineJoin='round';
+    var prev=null;
+    for(var t=0;t<=1440;t+=10){
+      var q=tipAt(base+t*60000);
+      if(q&&prev&&q.real===prev.real){
+        ctx.beginPath(); ctx.moveTo(prev.x,prev.y); ctx.lineTo(q.x,q.y);
+        ctx.setLineDash(q.real?[]:[4,4]);
+        ctx.strokeStyle=rgb(lineCol,q.real?0.55:0.4); ctx.stroke();
+      }
+      prev=q;
+    }
+    ctx.restore();
+    /* 毎正時の点と数字 */
+    var fsz=Math.max(11,Math.round(R*0.075));
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    for(var h=0;h<=24;h++){
+      var q2=tipAt(base+h*3600000); if(!q2) continue;
+      var near=false;
+      var r0=near?Math.max(5,R*0.04):Math.max(3.5,R*0.026);
+      ctx.beginPath(); ctx.arc(q2.x,q2.y,r0,0,Math.PI*2);
+      if(near){ctx.fillStyle='#c4731d';}
+      else ctx.fillStyle=q2.real?rgb(lerpc([40,46,58],[40,46,58],1),0.85):rgb(lineCol,0.55);
+      ctx.fill();
+      var ux=q2.x-cx, uy=q2.y-cy, ul=Math.hypot(ux,uy);
+      if(ul<1){ux=0;uy=-1;ul=1;}
+      var off=r0+fsz*0.85;
+      var lx=q2.x+ux/ul*off, ly=q2.y+uy/ul*off;
+      ctx.font=(near?'700 ':'500 ')+(near?Math.round(fsz*1.15):fsz)+'px "Hiragino Sans","Noto Sans JP",sans-serif';
+      ctx.lineWidth=3; ctx.strokeStyle=rgb(bg,0.85); ctx.strokeText(String(h%24),lx,ly);
+      ctx.fillStyle=near?'#c4731d':(q2.real?rgb(ink):rgb(sub));
+      ctx.fillText(String(h%24),lx,ly);
+    }
+  })();
+
   /* 影: 先端 = 棒の先を太陽と反対へ投影。長さ = 棒 × tan(太陽と画面法線の角) */
   var k=Lpx/Math.max(Math.abs(calc.sn),0.02);
   var dx=-par[0]*k, dyc=par[1]*k;
