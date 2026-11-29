@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日時計シミュレータ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 配色: 石板とノーモンの真鍮。レイアウト: 3Dビューを上(PCは左)に固定し、操作と解説を下(右)に並べる */
+:root{
+  --bg:#edf0f3; --panel:#ffffff; --soft:#f2f4f7; --ink:#18212b; --muted:#566371;
+  --line:#d5dbe2; --accent:#a8651b; --accent-ink:#ffffff; --pos:#b4531b; --neg:#2c6f9a;
+  --font-display:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
+  --font-body:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e141b; --panel:#161e28; --soft:#1d2733; --ink:#e8edf2; --muted:#9aa7b5;
+    --line:#2a3441; --accent:#e3a24a; --accent-ink:#1a1206; --pos:#f0a063; --neg:#6bb3e0; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e141b; --panel:#161e28; --soft:#1d2733; --ink:#e8edf2; --muted:#9aa7b5;
+  --line:#2a3441; --accent:#e3a24a; --accent-ink:#1a1206; --pos:#f0a063; --neg:#6bb3e0; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.7;-webkit-text-size-adjust:100%}
+.app{max-width:1180px;margin:0 auto;padding:12px 16px 40px}
+header.top{padding:8px 0 12px}
+h1{font-family:var(--font-display);font-weight:800;font-size:24px;margin:0 0 2px;letter-spacing:.02em;text-wrap:balance}
+.lead{margin:0;color:var(--muted);font-size:13px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.stage{position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0 6px}
+.view-wrap{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#8fc6ee}
+#view{height:clamp(250px,42vh,420px);width:100%}
+#view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#view canvas:active{cursor:grabbing}
+.hud{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.pill{background:rgba(14,20,27,.72);color:#fff;border-radius:10px;padding:5px 10px;font-variant-numeric:tabular-nums;line-height:1.25;backdrop-filter:blur(4px)}
+.pill small{display:block;font-size:11px;opacity:.78}
+.pill b{font-family:var(--font-display);font-size:22px;font-weight:800;letter-spacing:.02em}
+.pill.status{font-size:12px;max-width:230px;background:rgba(168,101,27,.9)}
+.viewbtns{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
+.viewbtns button{border:0;border-radius:8px;padding:5px 10px;font:inherit;font-size:12px;background:rgba(14,20,27,.72);color:#fff;cursor:pointer}
+.viewbtns button:hover{background:rgba(14,20,27,.88)}
+.panel{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px}
+.card h2{font-family:var(--font-display);font-size:16px;margin:0 0 10px;font-weight:800;text-wrap:balance}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 110px}
+.field label,.lab{font-size:12px;color:var(--muted)}
+input,select,button{font:inherit;color:inherit}
+input[type=number],input[type=date],select{width:100%;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 8px;min-height:38px}
+input[type=range]{width:100%;accent-color:var(--accent);height:30px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--soft);padding:9px 8px;cursor:pointer;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:7px 12px;min-height:38px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips .btn{padding:5px 10px;min-height:32px;font-size:13px}
+.timebig{font-family:var(--font-display);font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.sub{font-size:12px;color:var(--muted)}
+.hide{display:none!important}
+.msg{font-size:12.5px;color:var(--muted);margin-top:6px}
+.note{background:var(--soft);border-left:4px solid var(--accent);border-radius:8px;padding:8px 10px;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{background:var(--soft);border-radius:10px;padding:8px 10px}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--font-display);font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.eq{background:var(--soft);border-radius:10px;padding:10px;margin:0 0 10px;font-weight:700;line-height:1.9}
+.eq .c1{color:var(--pos)} .eq .c2{color:var(--neg)}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0}
+.cmp .item{border-top:1px solid var(--line);padding-top:8px}
+.cmp .head{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.cmp .val{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{position:relative;height:8px;background:var(--soft);border-radius:4px;margin:6px 0}
+.bar::before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted)}
+.bar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.cmp p,.explain p{margin:4px 0;font-size:13.5px}
+.total{background:var(--soft);border-radius:10px;padding:10px;font-weight:700}
+@media (min-width:900px){
+  .layout{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start;gap:18px}
+  .stage{top:12px;padding:0}
+  #view{height:min(80vh,700px)}
+  .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>日時計シミュレータ</h1>
+    <p class="lead">場所・日付・時刻を動かして、影の向きと時刻の関係を3Dで確かめられます。ドラッグで視点を回転、ホイールやピンチで拡大縮小。</p>
+  </header>
+
+  <div class="layout">
+    <section class="stage" aria-label="3D表示">
+      <div class="view-wrap">
+        <div id="view" role="img" aria-label="日時計の3Dビュー"></div>
+        <div class="hud">
+          <div class="pill"><small>日時計が指す時刻</small><b id="hudSolar">--:--</b></div>
+          <div class="pill"><small>時計の時刻</small><b id="hudClock">--:--</b></div>
+          <div class="pill status hide" id="hudStatus"></div>
+        </div>
+        <div class="viewbtns">
+          <button type="button" id="camPersp">斜め</button>
+          <button type="button" id="camTop">真上</button>
+          <button type="button" id="camFront">正面</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="panel">
+      <section class="card">
+        <h2>日時計の種類</h2>
+        <div class="seg" role="group" aria-label="日時計の種類">
+          <button type="button" id="modeH" aria-pressed="true">水平式（地面に置く）</button>
+          <button type="button" id="modeV" aria-pressed="false">垂直式（壁に付ける）</button>
+        </div>
+        <div id="wallBox" class="hide" style="margin-top:10px">
+          <div class="row" style="justify-content:space-between"><span class="lab">壁の向き（面している方角）</span><span id="wallLabel" class="sub"></span></div>
+          <input type="range" id="wallOff" min="-80" max="80" step="1" value="0" aria-label="壁の向き">
+          <div class="sub">中央が正南向き（南半球では正北向き）。右に動かすと時計回りに回ります。</div>
+        </div>
+        <div id="note" class="note hide" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card">
+        <h2>日付と時刻</h2>
+        <div class="row">
+          <div class="field"><label for="date">日付</label><input type="date" id="date"></div>
+          <div class="field" style="flex:2 1 200px"><span class="lab">節目の日</span>
+            <div class="chips" id="seasons">
+              <button type="button" class="btn" data-md="3-20">春分 3/20</button>
+              <button type="button" class="btn" data-md="6-21">夏至 6/21</button>
+              <button type="button" class="btn" data-md="9-23">秋分 9/23</button>
+              <button type="button" class="btn" data-md="12-22">冬至 12/22</button>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px;justify-content:space-between">
+          <span class="lab">時計の時刻</span><span class="timebig" id="timeText">12:00</span>
+        </div>
+        <input type="range" id="min" min="0" max="1439" step="1" value="630" aria-label="時計の時刻">
+        <div class="row" style="margin-top:6px">
+          <button type="button" class="btn primary" id="playBtn">▶ 自動再生</button>
+          <div class="field" style="flex:0 1 150px"><label for="speed">速さ（1秒あたり）</label>
+            <select id="speed"><option value="10">10分</option><option value="30">30分</option><option value="60" selected>1時間</option><option value="180">3時間</option></select>
+          </div>
+          <button type="button" class="btn" id="nowBtn">いまの日時</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>場所</h2>
+        <div class="row">
+          <div class="field" style="flex:1 1 100%"><label for="preset">都市を選ぶ</label>
+            <select id="preset">
+              <option value="35.68,139.69,9">東京</option>
+              <option value="43.06,141.35,9">札幌</option>
+              <option value="34.69,135.50,9">大阪</option>
+              <option value="34.65,135.00,9">明石（東経135度）</option>
+              <option value="26.21,127.68,9">那覇</option>
+              <option value="51.51,-0.13,0">ロンドン</option>
+              <option value="40.71,-74.01,-5">ニューヨーク</option>
+              <option value="-33.87,151.21,10">シドニー（南半球）</option>
+              <option value="custom">手入力・現在地</option>
+            </select>
+          </div>
+          <div class="field"><label for="lat">緯度（北が＋）</label><input type="number" id="lat" step="0.01" min="-89.5" max="89.5"></div>
+          <div class="field"><label for="lon">経度（東が＋）</label><input type="number" id="lon" step="0.01" min="-180" max="180"></div>
+          <div class="field"><label for="tz">標準時（UTC＋）</label><input type="number" id="tz" step="0.5" min="-12" max="14"></div>
+        </div>
+        <div class="row" style="margin-top:8px"><button type="button" class="btn" id="gpsBtn">現在地を使う（GPS）</button></div>
+        <div class="msg" id="gpsMsg">夏時間の地域は標準時に＋1してください。</div>
+      </section>
+
+      <section class="card">
+        <h2>太陽の位置</h2>
+        <div class="tiles" id="tiles"></div>
+      </section>
+
+      <section class="card explain">
+        <h2>時計と日時計は、なぜずれる？</h2>
+        <div id="explain"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+var D2R=Math.PI/180, R2D=180/Math.PI;
+var $=function(id){return document.getElementById(id);};
+var clamp=function(v,a,b){return Math.min(b,Math.max(a,v));};
+
+/* ---------- 状態 ---------- */
+var now=new Date();
+var S={mode:'h',lat:35.68,lon:139.69,tz:9,
+  y:now.getFullYear(),m:now.getMonth()+1,d:now.getDate(),
+  min:630,off:0,playing:false,speed:60};
+
+/* ---------- 天文計算 ---------- */
+function sunCalc(){
+  var N=Math.round((Date.UTC(S.y,S.m-1,S.d)-Date.UTC(S.y,0,0))/864e5);
+  var frac=N+(S.min/60-S.tz-12)/24;
+  var g=2*Math.PI/365*(frac-1);
+  var eot=229.18*(0.000075+0.001868*Math.cos(g)-0.032077*Math.sin(g)-0.014615*Math.cos(2*g)-0.040849*Math.sin(2*g));
+  var dec=0.006918-0.399912*Math.cos(g)+0.070257*Math.sin(g)-0.006758*Math.cos(2*g)+0.000907*Math.sin(2*g)-0.002697*Math.cos(3*g)+0.00148*Math.sin(3*g);
+  var lc=4*(S.lon-15*S.tz);
+  var solar=S.min+lc+eot;
+  var H=(solar/60-12)*15;
+  return {eot:eot,dec:dec,lc:lc,solar:solar,H:H};
+}
+/* 太陽方向（シーン座標: x=東, y=上, z=南） */
+function sunVec(dec,Hdeg,lat){
+  var H=Hdeg*D2R,p=lat*D2R;
+  var east=-Math.cos(dec)*Math.sin(H);
+  var north=Math.sin(dec)*Math.cos(p)-Math.cos(dec)*Math.sin(p)*Math.cos(H);
+  var up=Math.sin(dec)*Math.sin(p)+Math.cos(dec)*Math.cos(p)*Math.cos(H);
+  return new THREE.Vector3(east,up,-north);
+}
+/* 天の極の方向（ノーモンの向き） */
+function poleVec(lat){
+  var a=Math.abs(lat)*D2R, sg=lat>=0?1:-1;
+  return new THREE.Vector3(0,Math.sin(a),-sg*Math.cos(a));
+}
+/* 時角Hの時刻線が文字盤上で伸びる方向（赤緯によらない）。n は文字盤面の外向き法線 */
+function hourDir(Hdeg,lat,n){
+  var P=poleVec(lat), e=sunVec(0,Hdeg,lat);
+  var pn=P.dot(n), en=e.dot(n), sigma=pn>=0?1:-1;
+  var D=P.clone().multiplyScalar(en).sub(e.clone().multiplyScalar(pn)).multiplyScalar(sigma);
+  if(D.length()<1e-4) return null;
+  return D.normalize();
+}
+/* 一年のどこかで、その時角に太陽が文字盤を照らすか */
+function isLit(Hdeg,lat,n){
+  var ds=[-23.44,0,23.44];
+  for(var i=0;i<ds.length;i++){
+    var s=sunVec(ds[i]*D2R,Hdeg,lat);
+    if(s.y>0&&s.dot(n)>0.02) return true;
+  }
+  return false;
+}
+
+/* ---------- 表示ヘルパー ---------- */
+function fmtT(m){
+  m=((Math.floor(m+1e-9)%1440)+1440)%1440;
+  return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+}
+function sg(v,d){return (v>=0?'+':'−')+Math.abs(v).toFixed(d);}
+var DIRS=['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+function dirName(az){return DIRS[Math.round(((az%360)+360)%360/22.5)%16];}
+
+/* ---------- Three.js ---------- */
+var has3D=(typeof THREE!=='undefined');
+var renderer,scene,camera,light,hemi,dial,sunMesh,ray,ground,cam;
+var tip=null;
+var needsRender=true;
+var viewEl=$('view');
+
+function clearGroup(g){
+  while(g.children.length){
+    var c=g.children.pop();
+    c.traverse(function(o){
+      if(o.geometry) o.geometry.dispose();
+      if(o.material){ if(o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    });
+  }
+}
+function strip(a,b,w,mat,nrm){
+  var dir=b.clone().sub(a).normalize();
+  var side=new THREE.Vector3().crossVectors(nrm,dir).normalize().multiplyScalar(w/2);
+  var off=nrm.clone().multiplyScalar(0.02);
+  var A=a.clone().add(off),B=b.clone().add(off);
+  var v=[A.clone().add(side),A.clone().sub(side),B.clone().add(side),B.clone().sub(side)];
+  var pos=new Float32Array(12);
+  v.forEach(function(p,i){pos[i*3]=p.x;pos[i*3+1]=p.y;pos[i*3+2]=p.z;});
+  var geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setIndex([0,1,2,2,1,3]);
+  return new THREE.Mesh(geo,mat);
+}
+function makeLabel(text,size,fill,stroke,right,up,normal,font){
+  var c=document.createElement('canvas'); c.width=c.height=128;
+  var g=c.getContext('2d');
+  g.font=font||'bold 80px Georgia,"Times New Roman",serif';
+  g.textAlign='center'; g.textBaseline='middle';
+  if(stroke){g.lineWidth=10;g.strokeStyle=stroke;g.lineJoin='round';g.strokeText(text,64,68);}
+  g.fillStyle=fill; g.fillText(text,64,68);
+  var tex=new THREE.CanvasTexture(c); tex.anisotropy=4;
+  var mat=new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide});
+  var m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),mat);
+  m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right,up,normal));
+  return m;
+}
+
+function initScene(){
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.outputEncoding=THREE.sRGBEncoding;
+  viewEl.appendChild(renderer.domElement);
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x8fc6ee);
+  camera=new THREE.PerspectiveCamera(42,1,0.5,400);
+  hemi=new THREE.HemisphereLight(0xdfeeff,0x556048,0.5);
+  scene.add(hemi);
+  light=new THREE.DirectionalLight(0xfff4e0,1.2);
+  light.castShadow=true;
+  light.shadow.mapSize.set(2048,2048);
+  var sc=light.shadow.camera; sc.left=-14;sc.right=14;sc.top=14;sc.bottom=-14;sc.near=1;sc.far=120;
+  light.shadow.bias=-0.0004; light.shadow.normalBias=0.03;
+  light.target.position.set(0,3,0);
+  scene.add(light); scene.add(light.target);
+  ground=new THREE.Mesh(new THREE.CircleGeometry(70,72),new THREE.MeshStandardMaterial({color:0x4f6040,roughness:1}));
+  ground.rotation.x=-Math.PI/2; ground.position.y=-0.4; ground.receiveShadow=true;
+  scene.add(ground);
+  /* 方位ラベル */
+  var X=new THREE.Vector3(1,0,0),Zn=new THREE.Vector3(0,0,-1),UPv=new THREE.Vector3(0,1,0);
+  [['北',0,-10],['南',0,10],['東',10,0],['西',-10,0]].forEach(function(a){
+    var l=makeLabel(a[0],1.9,'#ffffff','rgba(0,0,0,.6)',X,Zn,UPv,'bold 84px "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif');
+    l.position.set(a[1],-0.37,a[2]); scene.add(l);
+  });
+  dial=new THREE.Group(); scene.add(dial);
+  sunMesh=new THREE.Mesh(new THREE.SphereGeometry(2.2,24,16),new THREE.MeshBasicMaterial({color:0xffd24a}));
+  scene.add(sunMesh);
+  var rg=new THREE.BufferGeometry();
+  rg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
+  ray=new THREE.Line(rg,new THREE.LineBasicMaterial({color:0xffd24a,transparent:true,opacity:0.65}));
+  scene.add(ray);
+  cam={az:0.45,el:0.7,r:18,tx:0,ty:0.5,tz:0};
+  resize();
+}
+function applyCam(){
+  var ce=Math.cos(cam.el);
+  camera.position.set(cam.tx+cam.r*ce*Math.sin(cam.az),cam.ty+cam.r*Math.sin(cam.el),cam.tz+cam.r*ce*Math.cos(cam.az));
+  camera.lookAt(cam.tx,cam.ty,cam.tz);
+  needsRender=true;
+}
+function wallAzimuth(){return (S.lat>=0?180:0)+S.off;}
+function wallNormal(){var a=wallAzimuth()*D2R;return new THREE.Vector3(Math.sin(a),0,-Math.cos(a));}
+function setCamPreset(kind){
+  if(!has3D) return;
+  if(S.mode==='h'){
+    cam.tx=0;cam.ty=0.5;cam.tz=0;
+    if(kind==='persp'){cam.az=0.45;cam.el=0.7;cam.r=18;}
+    if(kind==='top'){cam.az=0;cam.el=1.53;cam.r=16;}
+    if(kind==='front'){cam.az=0;cam.el=0.2;cam.r=17;}
+  }else{
+    var n=wallNormal(), a0=Math.atan2(n.x,n.z);
+    cam.tx=0;cam.ty=4.2;cam.tz=0;
+    if(kind==='persp'){cam.az=a0+0.6;cam.el=0.4;cam.r=22;}
+    if(kind==='top'){cam.az=a0;cam.el=1.5;cam.r=21;}
+    if(kind==='front'){cam.az=a0;cam.el=0.12;cam.r=18;}
+  }
+  applyCam();
+}
+function resize(){
+  if(!has3D||!renderer) return;
+  var w=viewEl.clientWidth||300,h=viewEl.clientHeight||300;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h; camera.updateProjectionMatrix();
+  var c=renderer.domElement; c.style.width='100%'; c.style.height='100%';
+  needsRender=true;
+}
+
+/* ---------- 文字盤の構築 ---------- */
+function buildDial(){
+  if(!has3D) return;
+  clearGroup(dial);
+  var lineMat=new THREE.MeshBasicMaterial({color:0x2d2113,side:THREE.DoubleSide});
+  var stone=new THREE.MeshStandardMaterial({color:0xb4aa92,roughness:0.9});
+  var brass=new THREE.MeshStandardMaterial({color:0xb5832e,metalness:0.55,roughness:0.4});
+  var UP=new THREE.Vector3(0,1,0);
+  var note=[];
+  if(S.mode==='h'){
+    var latE=Math.abs(S.lat)<2?(S.lat<0?-2:2):S.lat;
+    if(Math.abs(S.lat)<2) note.push('赤道付近では水平式の針が地面とほぼ平行になり、読み取りにくくなります（表示は緯度2°として描いています）。');
+    var plate=new THREE.Mesh(new THREE.CylinderGeometry(6.4,6.6,0.4,96),stone);
+    plate.position.y=-0.2; plate.receiveShadow=true; dial.add(plate);
+    var ring=new THREE.Mesh(new THREE.RingGeometry(5.75,5.87,96),lineMat);
+    ring.rotation.x=-Math.PI/2; ring.position.y=0.02; dial.add(ring);
+    var X=new THREE.Vector3(1,0,0),Zn=new THREE.Vector3(0,0,-1);
+    for(var H=-180;H<180;H+=7.5){
+      if(!isLit(H,latE,UP)) continue;
+      var D=hourDir(H,latE,UP); if(!D) continue;
+      var major=Math.abs(H%15)<1e-6;
+      var a=major?new THREE.Vector3(0,0,0):D.clone().multiplyScalar(5.0);
+      var b=D.clone().multiplyScalar(5.7);
+      a.y=0;b.y=0;
+      dial.add(strip(a,b,major?0.09:0.05,lineMat,UP));
+      if(major){
+        var hr=((Math.round(12+H/15)%24)+24)%24;
+        var lb=makeLabel(String(hr),0.95,'#2d2113',null,X,Zn,UP);
+        lb.position.copy(D.clone().multiplyScalar(4.6)); lb.position.y=0.03; dial.add(lb);
+      }
+    }
+    var P=poleVec(latE), L=4.2, T=P.clone().multiplyScalar(L);
+    var sh=new THREE.Shape(); sh.moveTo(0,0); sh.lineTo(T.z,T.y); sh.lineTo(T.z,0); sh.closePath();
+    var geo=new THREE.ExtrudeGeometry(sh,{depth:0.1,bevelEnabled:false});
+    geo.translate(0,0,-0.05); geo.rotateY(-Math.PI/2);
+    var gn=new THREE.Mesh(geo,brass); gn.position.y=0.01; gn.castShadow=true; dial.add(gn);
+    tip=new THREE.Vector3(T.x,T.y+0.01,T.z);
+  }else{
+    var n=wallNormal();
+    var u=new THREE.Vector3(n.z,0,-n.x);
+    var O=new THREE.Vector3(0,5,0);
+    var P2=poleVec(Math.abs(S.lat)>89?(S.lat<0?-89:89):S.lat);
+    var pn=P2.dot(n);
+    var wall=new THREE.Mesh(new THREE.BoxGeometry(12,10.3,0.6),stone);
+    wall.position.copy(O).add(new THREE.Vector3(0,-0.15,0)).addScaledVector(n,-0.3);
+    wall.rotation.y=Math.atan2(n.x,n.z);
+    wall.castShadow=true; wall.receiveShadow=true; dial.add(wall);
+    var halfW=5.85,vMax=4.85,vMin=-5.1;
+    for(var H2=-180;H2<180;H2+=7.5){
+      if(!isLit(H2,S.lat,n)) continue;
+      var D2=hourDir(H2,S.lat,n); if(!D2) continue;
+      var du=D2.dot(u), dv=D2.y, len=Math.hypot(du,dv);
+      if(len<1e-4) continue;
+      du/=len; dv/=len;
+      var t=Math.min(du>1e-6?halfW/du:(du<-1e-6?halfW/-du:1e9), dv>1e-6?vMax/dv:(dv<-1e-6?(-vMin)/(-dv):1e9));
+      var major2=Math.abs(H2%15)<1e-6;
+      var pt=function(r){return O.clone().addScaledVector(u,du*r).addScaledVector(UP,dv*r);};
+      var s0=major2?0:t*0.9;
+      dial.add(strip(pt(s0),pt(t*0.98),major2?0.09:0.05,lineMat,n));
+      if(major2){
+        var rr=Math.min(t*0.8,4.3);
+        if(rr>1.6){
+          var hr2=((Math.round(12+H2/15)%24)+24)%24;
+          var lb2=makeLabel(String(hr2),0.95,'#2d2113',null,u,UP,n);
+          lb2.position.copy(pt(rr)).addScaledVector(n,0.03); dial.add(lb2);
+        }
+      }
+    }
+    if(Math.abs(pn)<0.15) note.push('この緯度・壁の向きでは、壁が地軸とほぼ平行になり、時刻線がうまく描けません。壁の向きを南（北）に戻してください。');
+    var Q=pn>=0?P2.clone():P2.clone().negate();
+    var qn=Math.max(Math.abs(pn),0.15);
+    var Ls=Math.min(2.4/qn,9);
+    var rod=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,Ls,14),brass);
+    rod.position.copy(O).addScaledVector(Q,Ls/2);
+    rod.quaternion.setFromUnitVectors(UP,Q);
+    rod.castShadow=true; dial.add(rod);
+    var Tp=O.clone().addScaledVector(Q,Ls);
+    var knob=new THREE.Mesh(new THREE.SphereGeometry(0.16,16,12),brass);
+    knob.position.copy(Tp); knob.castShadow=true; dial.add(knob);
+    var base=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.1,20),brass);
+    base.position.copy(O).addScaledVector(n,0.05); base.quaternion.setFromUnitVectors(UP,n); dial.add(base);
+    tip=Tp;
+  }
+  buildNote=note;
+  needsRender=true;
+}
+var buildNote=[];
+
+/* ---------- 太陽・UI の更新 ---------- */
+var DAY=new THREE.Color(0x8fc6ee),DUSK=new THREE.Color(0xe39a6a),NIGHT=new THREE.Color(0x0a1022);
+function skyColor(altDeg){
+  var c;
+  if(altDeg<-6) c=NIGHT.clone();
+  else if(altDeg<4) c=NIGHT.clone().lerp(DUSK,(altDeg+6)/10);
+  else if(altDeg<20) c=DUSK.clone().lerp(DAY,(altDeg-4)/16);
+  else c=DAY.clone();
+  return c;
+}
+function updateSun(){
+  var c=sunCalc();
+  var s=sunVec(c.dec,c.H,S.lat);
+  var alt=Math.asin(clamp(s.y,-1,1))*R2D;
+  var az=(Math.atan2(s.x,-s.z)*R2D+360)%360;
+  if(has3D){
+    var k=clamp(Math.sin(alt*D2R)*5,0,1);
+    light.position.copy(s).multiplyScalar(40).add(light.target.position);
+    light.intensity=0.85*k; hemi.intensity=0.1+0.28*k;
+    light.color.set(0xffb070).lerp(new THREE.Color(0xfff4e0),clamp(Math.sin(alt*D2R)*3,0,1));
+    scene.background=skyColor(alt);
+    sunMesh.visible=alt>-1; sunMesh.position.copy(s).multiplyScalar(55);
+    ray.visible=alt>0&&!!tip;
+    if(tip){
+      var p=ray.geometry.attributes.position;
+      p.setXYZ(0,tip.x,tip.y,tip.z);
+      var e=tip.clone().addScaledVector(s,14);
+      p.setXYZ(1,e.x,e.y,e.z); p.needsUpdate=true;
+    }
+    needsRender=true;
+  }
+  /* HUD */
+  $('hudSolar').textContent=fmtT(c.solar);
+  $('hudClock').textContent=fmtT(S.min);
+  var st='';
+  if(alt<=0) st='夜（太陽は地平線の下）';
+  else if(S.mode==='v'&&s.dot(wallNormal())<=0.02) st='太陽が壁の裏側：影は出ません';
+  var hs=$('hudStatus'); hs.textContent=st; hs.classList.toggle('hide',!st);
+  /* 数値 */
+  var p0=S.lat*D2R, cosH0=(Math.sin(-0.833*D2R)-Math.sin(p0)*Math.sin(c.dec))/(Math.cos(p0)*Math.cos(c.dec));
+  var noon=720-c.lc-c.eot, rise='—', set='—', dl='—';
+  if(cosH0>1){rise='日の出なし';set='（極夜）';dl='0時間';}
+  else if(cosH0<-1){rise='沈まない';set='（白夜）';dl='24時間';}
+  else{
+    var H0=Math.acos(cosH0)*R2D;
+    rise=fmtT(noon-4*H0); set=fmtT(noon+4*H0);
+    var dm=Math.round(8*H0); dl=Math.floor(dm/60)+'時間'+String(dm%60).padStart(2,'0')+'分';
+  }
+  var hh=((c.H+180)%360+360)%360-180;
+  var tiles=[
+    ['太陽高度',alt.toFixed(1)+'°'],
+    ['太陽の方位',dirName(az)+' '+az.toFixed(0)+'°'],
+    ['赤緯',sg(c.dec*R2D,1)+'°'],
+    ['時角',sg(hh,1)+'°'],
+    ['日の出',rise],['南中',fmtT(noon)],['日の入り',set],['昼の長さ',dl]
+  ];
+  $('tiles').innerHTML=tiles.map(function(t){return '<div class="tile"><div class="k">'+t[0]+'</div><div class="v">'+t[1]+'</div></div>';}).join('');
+  renderExplain(c);
+  /* 注意書き */
+  var nt=$('note'), msgs=buildNote.slice();
+  nt.innerHTML=msgs.join('<br>'); nt.classList.toggle('hide',msgs.length===0);
+}
+function barHtml(v){
+  var w=clamp(Math.abs(v)/30,0,1)*50;
+  var style=v>=0?'left:50%;width:'+w+'%;background:var(--pos)':'right:50%;width:'+w+'%;background:var(--neg)';
+  return '<div class="bar"><i style="'+style+'"></i></div>';
+}
+function renderExplain(c){
+  var std=15*S.tz, diff=S.lon-std, lc=c.lc, eot=c.eot, tot=lc+eot;
+  var lcText;
+  if(Math.abs(diff)<0.05) lcText='この場所は標準時の基準経度とほぼ同じなので、経度による差はほとんどありません。';
+  else if(diff>0) lcText='標準時は基準経度（'+std+'°）の太陽を基準に決められています。この場所はそれより東にあり、太陽が先に南中するので、日時計は時計より進みます。';
+  else lcText='標準時は基準経度（'+std+'°）の太陽を基準に決められています。この場所はそれより西にあり、太陽が遅れて南中するので、日時計は時計より遅れます。';
+  var eotText='地球の軌道は楕円で、地軸も傾いているため、本物の太陽が空を進む速さは季節で変わります。その差が均時差で、年間で約−14分（2月中旬）から約+16分（11月初め）の範囲を動きます。';
+  var abs=Math.abs(tot), word=tot>=0?'進んで':'遅れて';
+  var html='';
+  html+='<p class="eq"><span>日時計の時刻</span> = 時計の時刻 + <span class="c1">①経度補正</span> + <span class="c2">②均時差</span></p>';
+  html+='<div class="cmp">';
+  html+='<div class="item"><div class="head"><span>①経度補正</span><span class="val">'+sg(lc,1)+' 分</span></div>'+barHtml(lc)+
+        '<p>（経度 '+S.lon.toFixed(2)+'° − 基準経度 '+std+'°）× 4分/度</p><p>'+lcText+'</p></div>';
+  html+='<div class="item"><div class="head"><span>②均時差</span><span class="val">'+sg(eot,1)+' 分</span></div>'+barHtml(eot)+
+        '<p>'+eotText+'</p></div>';
+  html+='</div>';
+  html+='<div class="total">合計 '+sg(tot,1)+' 分：日時計は時計より約 '+abs.toFixed(0)+' 分 '+word+'います。<br>'+
+        '時計が '+fmtT(S.min)+' のとき、影は '+fmtT(c.solar)+' を指します。</div>';
+  html+='<p style="margin-top:8px">日時計が読めるのは「見かけの太陽時」です。時計の時刻にするには、影の読みから①と②の合計を引きます。ちなみに日時計の12時（太陽が真南）は、この日この場所では時計で '+fmtT(720-lc-eot)+' ごろです。</p>';
+  $('explain').innerHTML=html;
+}
+
+/* ---------- 入力まわり ---------- */
+function pad2(n){return String(n).padStart(2,'0');}
+function setDateInput(){$('date').value=S.y+'-'+pad2(S.m)+'-'+pad2(S.d);}
+function setTimeUI(){$('timeText').textContent=fmtT(S.min);$('min').value=Math.floor(S.min);}
+function setPlaceUI(){$('lat').value=S.lat;$('lon').value=S.lon;$('tz').value=S.tz;}
+function wallLabelUpdate(){
+  var az=((wallAzimuth()%360)+360)%360;
+  $('wallLabel').textContent=dirName(az)+'向き（'+az.toFixed(0)+'°）';
+}
+function refresh(){wallLabelUpdate();buildDial();updateSun();}
+function setMode(m){
+  S.mode=m;
+  $('modeH').setAttribute('aria-pressed',m==='h');
+  $('modeV').setAttribute('aria-pressed',m==='v');
+  $('wallBox').classList.toggle('hide',m!=='v');
+  refresh(); setCamPreset('persp');
+}
+$('modeH').addEventListener('click',function(){setMode('h');});
+$('modeV').addEventListener('click',function(){setMode('v');});
+var prevWall=0;
+$('wallOff').addEventListener('input',function(e){
+  var before=wallAzimuth();
+  S.off=Number(e.target.value);
+  var d=(wallAzimuth()-before)*D2R;
+  if(cam){cam.az-=d;applyCam();}
+  refresh();
+});
+$('date').addEventListener('input',function(e){
+  var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
+  if(!m) return;
+  S.y=+m[1];S.m=+m[2];S.d=+m[3]; updateSun();
+});
+$('seasons').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-md]'); if(!b) return;
+  var p=b.getAttribute('data-md').split('-');
+  S.m=+p[0];S.d=+p[1]; setDateInput(); updateSun();
+});
+$('min').addEventListener('input',function(e){S.min=Number(e.target.value);setTimeUI();updateSun();});
+$('nowBtn').addEventListener('click',function(){
+  var n=new Date(); S.y=n.getFullYear();S.m=n.getMonth()+1;S.d=n.getDate();
+  S.min=n.getHours()*60+n.getMinutes();
+  setDateInput();setTimeUI();updateSun();
+});
+$('playBtn').addEventListener('click',function(){
+  S.playing=!S.playing;
+  $('playBtn').textContent=S.playing?'⏸ 一時停止':'▶ 自動再生';
+});
+$('speed').addEventListener('change',function(e){S.speed=Number(e.target.value);});
+function readPlace(){
+  var la=parseFloat($('lat').value),lo=parseFloat($('lon').value),tz=parseFloat($('tz').value);
+  if(isFinite(la)) S.lat=clamp(la,-89.5,89.5);
+  if(isFinite(lo)) S.lon=clamp(lo,-180,180);
+  if(isFinite(tz)) S.tz=clamp(tz,-12,14);
+  $('preset').value='custom';
+  refresh();
+}
+['lat','lon','tz'].forEach(function(id){$(id).addEventListener('input',readPlace);});
+$('preset').addEventListener('change',function(e){
+  if(e.target.value==='custom') return;
+  var p=e.target.value.split(',').map(Number);
+  S.lat=p[0];S.lon=p[1];S.tz=p[2]; setPlaceUI(); refresh();
+});
+$('gpsBtn').addEventListener('click',function(){
+  var msg=$('gpsMsg');
+  if(!navigator.geolocation){msg.textContent='この環境では位置情報を使えません。都市を選ぶか、緯度・経度を入力してください。';return;}
+  msg.textContent='現在地を取得しています…';
+  try{
+    navigator.geolocation.getCurrentPosition(function(pos){
+      S.lat=clamp(+pos.coords.latitude.toFixed(2),-89.5,89.5);
+      S.lon=+pos.coords.longitude.toFixed(2);
+      S.tz=-new Date().getTimezoneOffset()/60;
+      setPlaceUI(); $('preset').value='custom'; refresh();
+      msg.textContent='現在地を設定しました（精度 約'+Math.round(pos.coords.accuracy)+'m、標準時は端末の設定から UTC'+(S.tz>=0?'+':'')+S.tz+'）。';
+    },function(err){
+      msg.textContent='この画面では位置情報を取得できませんでした（'+(err&&err.message?err.message:'権限なし')+'）。都市を選ぶか、緯度・経度を入力してください。';
+    },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+  }catch(e){
+    msg.textContent='この画面では位置情報を取得できませんでした。都市を選ぶか、緯度・経度を入力してください。';
+  }
+});
+$('camPersp').addEventListener('click',function(){setCamPreset('persp');});
+$('camTop').addEventListener('click',function(){setCamPreset('top');});
+$('camFront').addEventListener('click',function(){setCamPreset('front');});
+
+/* ---------- カメラ操作 ---------- */
+function bindCamera(){
+  var cv=renderer.domElement, ptrs=new Map();
+  cv.addEventListener('pointerdown',function(e){
+    try{cv.setPointerCapture(e.pointerId);}catch(x){}
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  });
+  cv.addEventListener('pointermove',function(e){
+    var p=ptrs.get(e.pointerId); if(!p) return;
+    var before=null, v;
+    if(ptrs.size===2){v=Array.from(ptrs.values());before=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);}
+    var dx=e.clientX-p.x, dy=e.clientY-p.y;
+    p.x=e.clientX;p.y=e.clientY;
+    if(ptrs.size===1){
+      cam.az-=dx*0.007; cam.el=clamp(cam.el+dy*0.007,0.04,1.55);
+    }else if(ptrs.size===2&&before){
+      v=Array.from(ptrs.values());
+      var after=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);
+      if(after>0) cam.r=clamp(cam.r*before/after,7,48);
+    }
+    applyCam();
+  });
+  function up(e){ptrs.delete(e.pointerId);}
+  cv.addEventListener('pointerup',up);
+  cv.addEventListener('pointercancel',up);
+  cv.addEventListener('wheel',function(e){
+    e.preventDefault(); cam.r=clamp(cam.r*Math.exp(e.deltaY*0.0012),7,48); applyCam();
+  },{passive:false});
+}
+
+/* ---------- 起動 ---------- */
+function loop(ts){
+  var last=loop.last||ts; loop.last=ts;
+  if(S.playing){
+    var dt=Math.min(0.1,(ts-last)/1000);
+    S.min=(S.min+S.speed*dt)%1440;
+    setTimeUI(); updateSun();
+  }
+  if(needsRender&&has3D){renderer.render(scene,camera);needsRender=false;}
+  requestAnimationFrame(loop);
+}
+function start(){
+  setDateInput(); setTimeUI(); setPlaceUI();
+  if(has3D){
+    try{
+      initScene(); bindCamera(); applyCam();
+      if(window.ResizeObserver) new ResizeObserver(resize).observe(viewEl); else window.addEventListener('resize',resize);
+    }catch(e){
+      has3D=false;
+      viewEl.innerHTML='<div style="padding:24px;color:#102;">3D表示を開始できませんでした（WebGLが使えない環境です）。下の数値表示と解説は利用できます。</div>';
+    }
+  }else{
+    viewEl.innerHTML='<div style="padding:24px;color:#102;">3D表示ライブラリを読み込めませんでした。下の数値表示と解説は利用できます。</div>';
+  }
+  refresh(); setCamPreset('persp');
+  requestAnimationFrame(loop);
+}
+start();
+})();
+</script>
+</body>
+</html>
