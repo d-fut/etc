@@ -4,16 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日時計シミュレータ</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* 配色: 石板とノーモンの真鍮。レイアウト: 3Dビューを上(PCは左)に固定し、操作と解説を下(右)に並べる */
 :root{
   --bg:#edf0f3; --panel:#ffffff; --soft:#f2f4f7; --ink:#18212b; --muted:#566371;
   --line:#d5dbe2; --accent:#a8651b; --accent-ink:#ffffff; --pos:#b4531b; --neg:#2c6f9a;
-  --font-display:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
-  --font-body:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
+  --font-display:"Hiragino Mincho ProN","Yu Mincho",serif;
+  --font-body:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -195,7 +192,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:30px}
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
 <script>
 (function(){
 'use strict';
@@ -263,6 +260,22 @@ function dirName(az){return DIRS[Math.round(((az%360)+360)%360/22.5)%16];}
 
 /* ---------- Three.js ---------- */
 var has3D=(typeof THREE!=='undefined');
+/* Three.js を読み込めなかったときも数値計算を続けるための最小限のベクトル */
+if(!has3D){
+  var V3=function(x,y,z){this.x=x||0;this.y=y||0;this.z=z||0;};
+  V3.prototype={
+    clone:function(){return new V3(this.x,this.y,this.z);},
+    dot:function(v){return this.x*v.x+this.y*v.y+this.z*v.z;},
+    multiplyScalar:function(k){this.x*=k;this.y*=k;this.z*=k;return this;},
+    add:function(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;},
+    sub:function(v){this.x-=v.x;this.y-=v.y;this.z-=v.z;return this;},
+    addScaledVector:function(v,k){this.x+=v.x*k;this.y+=v.y*k;this.z+=v.z*k;return this;},
+    negate:function(){return this.multiplyScalar(-1);},
+    length:function(){return Math.hypot(this.x,this.y,this.z);},
+    normalize:function(){var l=this.length()||1;return this.multiplyScalar(1/l);}
+  };
+  window.THREE={Vector3:V3};
+}
 var renderer,scene,camera,light,hemi,dial,sunMesh,ray,ground,cam;
 var tip=null;
 var needsRender=true;
@@ -329,7 +342,7 @@ function initScene(){
   /* 方位ラベル */
   var X=new THREE.Vector3(1,0,0),Zn=new THREE.Vector3(0,0,-1),UPv=new THREE.Vector3(0,1,0);
   [['北',0,-10],['南',0,10],['東',10,0],['西',-10,0]].forEach(function(a){
-    var l=makeLabel(a[0],1.9,'#ffffff','rgba(0,0,0,.6)',X,Zn,UPv,'bold 84px "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif');
+    var l=makeLabel(a[0],1.9,'#ffffff','rgba(0,0,0,.6)',X,Zn,UPv,'bold 84px "Hiragino Sans","Noto Sans JP",sans-serif');
     l.position.set(a[1],-0.37,a[2]); scene.add(l);
   });
   dial=new THREE.Group(); scene.add(dial);
@@ -464,8 +477,9 @@ function buildDial(){
 var buildNote=[];
 
 /* ---------- 太陽・UI の更新 ---------- */
-var DAY=new THREE.Color(0x8fc6ee),DUSK=new THREE.Color(0xe39a6a),NIGHT=new THREE.Color(0x0a1022);
+var DAY,DUSK,NIGHT;
 function skyColor(altDeg){
+  if(!DAY){DAY=new THREE.Color(0x8fc6ee);DUSK=new THREE.Color(0xe39a6a);NIGHT=new THREE.Color(0x0a1022);}
   var c;
   if(altDeg<-6) c=NIGHT.clone();
   else if(altDeg<4) c=NIGHT.clone().lerp(DUSK,(altDeg+6)/10);
